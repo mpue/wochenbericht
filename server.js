@@ -1,0 +1,146 @@
+const express = require('express');
+const multer = require('multer');
+const path = require('path');
+const fs = require('fs');
+const { v4: uuidv4 } = require('uuid');
+
+const db = require('./db');
+const { renderSheetHtml } = require('./template');
+
+const app = express();
+app.use(express.json({ limit: '10mb' }));
+app.use(express.static(path.join(__dirname, 'public')));
+
+// --- Sheets ---
+
+app.get('/api/sheets', (req, res) => {
+  res.json(db.listSheets());
+});
+
+app.get('/api/sheets/:id', (req, res) => {
+  const sheet = db.getSheet(req.params.id);
+  if (!sheet) return res.status(404).json({ error: 'Sheet nicht gefunden' });
+  res.json(sheet);
+});
+
+app.post('/api/sheets', (req, res) => {
+  const { weekday, date, projekt, referent } = req.body;
+  if (!weekday || !date) {
+    return res.status(400).json({ error: 'weekday und date sind erforderlich' });
+  }
+  const sheet = db.createSheet({ weekday, date, projekt, referent });
+  res.status(201).json(sheet);
+});
+
+app.put('/api/sheets/:id', (req, res) => {
+  const sheet = db.updateSheet(req.params.id, req.body);
+  if (!sheet) return res.status(404).json({ error: 'Sheet nicht gefunden' });
+  res.json(sheet);
+});
+
+app.delete('/api/sheets/:id', (req, res) => {
+  const sheet = db.deleteSheet(req.params.id);
+  if (!sheet) return res.status(404).json({ error: 'Sheet nicht gefunden' });
+  res.json({ ok: true });
+});
+
+// --- Photos ---
+
+const upload = multer({
+  storage: multer.diskStorage({
+    destination: (req, file, cb) => {
+      const dir = path.join(db.PHOTOS_DIR, req.params.id);
+      fs.mkdirSync(dir, { recursive: true });
+      cb(null, dir);
+    },
+    filename: (req, file, cb) => {
+      const id = uuidv4();
+      const ext = path.extname(file.originalname) || '.jpg';
+      cb(null, `${id}${ext}`);
+    },
+  }),
+  limits: { fileSize: 15 * 1024 * 1024 },
+  fileFilter: (req, file, cb) => {
+    if (!/^image\//.test(file.mimetype)) return cb(new Error('Nur Bilddateien erlaubt'));
+    cb(null, true);
+  },
+});
+
+app.post('/api/sheets/:id/photos', upload.array('photos', 100), (req, res) => {
+  const sheet = db.getSheet(req.params.id);
+  if (!sheet) return res.status(404).json({ error: 'Sheet nicht gefunden' });
+
+  const saved = (req.files || []).map((file) => {
+    const photo = {
+      id: uuidv4(),
+      filename: file.filename,
+      originalName: file.originalname,
+    };
+    db.addPhoto(req.params.id, photo);
+    return photo;
+  });
+
+  res.status(201).json(saved);
+});
+
+app.get('/api/sheets/:id/photos/:filename', (req, res) => {
+  const filePath = path.join(db.PHOTOS_DIR, req.params.id, req.params.filename);
+  if (!fs.existsSync(filePath)) return res.status(404).end();
+  res.sendFile(filePath);
+});
+
+app.delete('/api/sheets/:id/photos/:photoId', (req, res) => {
+  const photo = db.deletePhoto(req.params.id, req.params.photoId);
+  if (!photo) return res.status(404).json({ error: 'Foto nicht gefunden' });
+  res.json({ ok: true });
+});
+
+// --- Export ---
+
+app.get('/api/sheets/:id/export.html', (req, res) => {
+  const sheet = db.getSheet(req.params.id);
+  if (!sheet) return res.status(404).json({ error: 'Sheet nicht gefunden' });
+  const html = renderSheetHtml(sheet, db.PHOTOS_DIR);
+  res.setHeader('Content-Disposition', `attachment; filename="Rundgang_${sheet.weekday}_${sheet.date}.html"`);
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.send(html);
+});
+
+app.get('/api/sheets/:id/export.pdf', async (req, res) => {
+  const sheet = db.getSheet(req.params.id);
+  if (!sheet) return res.status(404).json({ error: 'Sheet nicht gefunden' });
+  const html = renderSheetHtml(sheet, db.PHOTOS_DIR);
+
+  let browser;
+  try {
+    const puppeteer = require('puppeteer-core');
+    browser = await puppeteer.launch({
+      executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || undefined,
+      headless: 'new',
+      args: ['--no-sandbox', '--disable-setuid-sandbox'],
+    });
+    const page = await browser.newPage();
+    await page.setContent(html, { waitUntil: 'networkidle0' });
+    const pdfData = await page.pdf({
+      format: 'A4',
+      landscape: true,
+      printBackground: true,
+      margin: { top: '10mm', bottom: '10mm', left: '8mm', right: '8mm' },
+    });
+    const pdfBuffer = Buffer.from(pdfData);
+    res.setHeader('Content-Disposition', `attachment; filename="Rundgang_${sheet.weekday}_${sheet.date}.pdf"`);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Length', pdfBuffer.length);
+    res.end(pdfBuffer);
+  } catch (err) {
+    console.error('PDF generation failed:', err);
+    res.status(500).json({ error: 'PDF-Erzeugung fehlgeschlagen', details: err.message });
+  } finally {
+    if (browser) await browser.close();
+  }
+});
+
+const PORT = process.env.PORT || 3000;
+app.listen(PORT, () => {
+  console.log(`Wochenbericht-Tool läuft auf Port ${PORT}`);
+});

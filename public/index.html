@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Wochenbericht – Toolbox-Rundgang</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <h1>Wochenbericht</h1>
+      <button id="newSheetBtn" class="btn btn-primary btn-block">+ Neuer Tag</button>
+      <ul id="sheetList" class="sheet-list"></ul>
+    </aside>
+
+    <main class="main">
+      <div id="emptyState" class="empty-state">
+        <p>Wähle links einen Tag aus oder lege einen neuen an.</p>
+      </div>
+
+      <div id="editor" class="editor hidden">
+        <div class="editor-header">
+          <h2 id="editorTitle">Tag bearbeiten</h2>
+          <div class="editor-actions">
+            <button id="saveBtn" class="btn btn-secondary">Speichern</button>
+            <button id="exportHtmlBtn" class="btn btn-secondary">HTML herunterladen</button>
+            <button id="exportPdfBtn" class="btn btn-primary">PDF generieren</button>
+            <button id="deleteSheetBtn" class="btn btn-danger">Löschen</button>
+          </div>
+        </div>
+        <div id="saveStatus" class="save-status"></div>
+
+        <section class="card">
+          <h3>1 · Kopfdaten</h3>
+          <div class="grid-2">
+            <label>Wochentag
+              <select id="f_weekday">
+                <option value="Mo">Montag</option>
+                <option value="Di">Dienstag</option>
+                <option value="Mi">Mittwoch</option>
+                <option value="Do">Donnerstag</option>
+                <option value="Fr">Freitag</option>
+              </select>
+            </label>
+            <label>Datum des Rundgangs
+              <input type="date" id="f_date" class="yellow">
+            </label>
+            <label class="span-2">Projekt / Objekt
+              <input type="text" id="f_projekt" class="yellow">
+            </label>
+            <label>Referent / CM
+              <input type="text" id="f_referent" class="yellow">
+            </label>
+            <label>Rundgang durchgeführt?
+              <select id="f_rundgang" class="yellow">
+                <option value=""></option>
+                <option value="Ja">Ja</option>
+                <option value="Nein">Nein</option>
+              </select>
+            </label>
+            <label class="span-2">Weitere Teilnehmer (Name / Firma)
+              <input type="text" id="f_teilnehmer" class="yellow">
+            </label>
+          </div>
+        </section>
+
+        <section class="card">
+          <h3>2 · Kontrollierte Bereiche</h3>
+          <div id="bereicheGrid" class="bereiche-grid"></div>
+        </section>
+
+        <section class="card">
+          <h3>Bilder für diesen Tag</h3>
+          <p class="hint">Wähle den Bilder-Ordner für den Tag aus. Die Fotos stehen danach bei den Feststellungen zur Auswahl.</p>
+          <input type="file" id="photoFolderInput" webkitdirectory directory multiple hidden>
+          <button id="choosePhotosBtn" class="btn btn-secondary">📁 Bilder-Ordner wählen</button>
+          <div id="photoGallery" class="photo-gallery"></div>
+        </section>
+
+        <section class="card">
+          <div class="card-header-row">
+            <h3>3 · Feststellungen</h3>
+            <button id="addRowBtn" class="btn btn-secondary btn-small">+ Zeile hinzufügen</button>
+          </div>
+          <div class="table-scroll">
+            <table id="feststellungenTable" class="feststellungen-table">
+              <thead>
+                <tr>
+                  <th>Pos.</th>
+                  <th>Feststellung</th>
+                  <th>Bereich</th>
+                  <th>Klassifizierung</th>
+                  <th>Ampel</th>
+                  <th>Massnahme</th>
+                  <th>Verantwortlich</th>
+                  <th>Termin</th>
+                  <th>Status</th>
+                  <th>Erledigt am</th>
+                  <th>Enablon</th>
+                  <th>Beweisfoto</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="feststellungenBody"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <div id="newSheetModal" class="modal hidden">
+    <div class="modal-content">
+      <h3>Neuen Tag anlegen</h3>
+      <label>Wochentag
+        <select id="new_weekday">
+          <option value="Mo">Montag</option>
+          <option value="Di">Dienstag</option>
+          <option value="Mi">Mittwoch</option>
+          <option value="Do">Donnerstag</option>
+          <option value="Fr">Freitag</option>
+        </select>
+      </label>
+      <label>Datum
+        <input type="date" id="new_date">
+      </label>
+      <label>Projekt / Objekt
+        <input type="text" id="new_projekt">
+      </label>
+      <label>Referent / CM
+        <input type="text" id="new_referent">
+      </label>
+      <div class="modal-actions">
+        <button id="cancelNewSheet" class="btn btn-secondary">Abbrechen</button>
+        <button id="confirmNewSheet" class="btn btn-primary">Anlegen</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
