@@ -9,112 +9,116 @@
 <body>
   <div class="app">
     <aside class="sidebar">
-      <h1>Wochenbericht</h1>
-      <button id="newSheetBtn" class="btn btn-primary btn-block">+ Neuer Tag</button>
+      <h1>👷 Wochenbericht</h1>
+      <p class="sidebar-hint">Wähle einen Tag oder starte einen neuen Rundgang.</p>
+      <button id="newSheetBtn" class="btn btn-primary btn-block btn-big">➕ Neuen Tag starten</button>
       <ul id="sheetList" class="sheet-list"></ul>
     </aside>
 
     <main class="main">
       <div id="emptyState" class="empty-state">
-        <p>Wähle links einen Tag aus oder lege einen neuen an.</p>
+        <div class="empty-state-icon">📋</div>
+        <p>Noch kein Tag ausgewählt.</p>
+        <p class="hint">Klicke links auf <strong>„Neuen Tag starten“</strong>, um loszulegen.</p>
       </div>
 
       <div id="editor" class="editor hidden">
-        <div class="editor-header">
-          <h2 id="editorTitle">Tag bearbeiten</h2>
-          <div class="editor-actions">
-            <button id="saveBtn" class="btn btn-secondary">Speichern</button>
-            <button id="exportHtmlBtn" class="btn btn-secondary">HTML herunterladen</button>
-            <button id="exportPdfBtn" class="btn btn-primary">PDF generieren</button>
-            <button id="deleteSheetBtn" class="btn btn-danger">Löschen</button>
-          </div>
+
+        <div class="stepper" id="stepper"></div>
+
+        <div class="editor-topbar">
+          <div id="autosaveStatus" class="autosave-status">✓ Gespeichert</div>
+          <button id="deleteSheetBtn" class="btn btn-text btn-danger">🗑️ Tag löschen</button>
         </div>
-        <div id="saveStatus" class="save-status"></div>
 
-        <section class="card">
-          <h3>1 · Kopfdaten</h3>
-          <div class="grid-2">
-            <label>Wochentag
-              <select id="f_weekday">
-                <option value="Mo">Montag</option>
-                <option value="Di">Dienstag</option>
-                <option value="Mi">Mittwoch</option>
-                <option value="Do">Donnerstag</option>
-                <option value="Fr">Freitag</option>
-              </select>
-            </label>
-            <label>Datum des Rundgangs
-              <input type="date" id="f_date" class="yellow">
-            </label>
-            <label class="span-2">Projekt / Objekt
-              <input type="text" id="f_projekt" class="yellow">
-            </label>
-            <label>Referent / CM
-              <input type="text" id="f_referent" class="yellow">
-            </label>
-            <label>Rundgang durchgeführt?
-              <select id="f_rundgang" class="yellow">
-                <option value=""></option>
-                <option value="Ja">Ja</option>
-                <option value="Nein">Nein</option>
-              </select>
-            </label>
-            <label class="span-2">Weitere Teilnehmer (Name / Firma)
-              <input type="text" id="f_teilnehmer" class="yellow">
-            </label>
+        <!-- STEP 1: Kopfdaten -->
+        <section class="step" data-step="1">
+          <h2>1️⃣ Wer, wo, wann?</h2>
+          <p class="step-hint">Trag hier kurz ein, um welches Projekt es geht und wer den Rundgang macht.</p>
+          <div class="card">
+            <div class="field-grid">
+              <label>Wochentag
+                <select id="f_weekday" class="big-input">
+                  <option value="Mo">Montag</option>
+                  <option value="Di">Dienstag</option>
+                  <option value="Mi">Mittwoch</option>
+                  <option value="Do">Donnerstag</option>
+                  <option value="Fr">Freitag</option>
+                </select>
+              </label>
+              <label>Datum
+                <input type="date" id="f_date" class="big-input yellow">
+              </label>
+              <label class="span-2">Projekt / Baustelle
+                <input type="text" id="f_projekt" class="big-input yellow" placeholder="z.B. Novartis Campus St. Johann">
+              </label>
+              <label>Dein Name (Referent)
+                <input type="text" id="f_referent" class="big-input yellow" placeholder="z.B. Eckhard Scheer">
+              </label>
+              <label>Rundgang durchgeführt?
+                <div class="toggle-group" id="rundgang_toggle">
+                  <button type="button" class="toggle-btn" data-value="Ja">✅ Ja</button>
+                  <button type="button" class="toggle-btn" data-value="Nein">❌ Nein</button>
+                </div>
+              </label>
+              <label class="span-2">Weitere Teilnehmer (optional)
+                <input type="text" id="f_teilnehmer" class="big-input yellow" placeholder="z.B. Polier Rückbaufirma">
+              </label>
+            </div>
           </div>
         </section>
 
-        <section class="card">
-          <h3>2 · Kontrollierte Bereiche</h3>
-          <div id="bereicheGrid" class="bereiche-grid"></div>
+        <!-- STEP 2: Bereiche -->
+        <section class="step" data-step="2">
+          <h2>2️⃣ Rundgang-Check</h2>
+          <p class="step-hint">Geh die Bereiche durch und tippe an, wie es aussieht: alles in Ordnung, eine Abweichung, oder nicht geprüft.</p>
+          <div id="bereicheList" class="bereiche-list"></div>
         </section>
 
-        <section class="card">
-          <h3>Bilder für diesen Tag</h3>
-          <p class="hint">Wähle den Bilder-Ordner für den Tag aus. Die Fotos stehen danach bei den Feststellungen zur Auswahl.</p>
-          <input type="file" id="photoFolderInput" webkitdirectory directory multiple hidden>
-          <button id="choosePhotosBtn" class="btn btn-secondary">📁 Bilder-Ordner wählen</button>
+        <!-- STEP 3: Fotos -->
+        <section class="step" data-step="3">
+          <h2>3️⃣ Fotos vom Rundgang</h2>
+          <p class="step-hint">Wähle den Ordner mit den Fotos von heute aus. Du kannst sie im nächsten Schritt den Feststellungen zuordnen.</p>
+          <div class="card center-content">
+            <input type="file" id="photoFolderInput" webkitdirectory directory multiple hidden>
+            <button id="choosePhotosBtn" class="btn btn-primary btn-big">📁 Bilder-Ordner auswählen</button>
+            <p class="hint">Es werden automatisch alle Bilder aus dem Ordner übernommen.</p>
+          </div>
           <div id="photoGallery" class="photo-gallery"></div>
         </section>
 
-        <section class="card">
-          <div class="card-header-row">
-            <h3>3 · Feststellungen</h3>
-            <button id="addRowBtn" class="btn btn-secondary btn-small">+ Zeile hinzufügen</button>
-          </div>
-          <div class="table-scroll">
-            <table id="feststellungenTable" class="feststellungen-table">
-              <thead>
-                <tr>
-                  <th>Pos.</th>
-                  <th>Feststellung</th>
-                  <th>Bereich</th>
-                  <th>Klassifizierung</th>
-                  <th>Ampel</th>
-                  <th>Massnahme</th>
-                  <th>Verantwortlich</th>
-                  <th>Termin</th>
-                  <th>Status</th>
-                  <th>Erledigt am</th>
-                  <th>Enablon</th>
-                  <th>Beweisfoto</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody id="feststellungenBody"></tbody>
-            </table>
+        <!-- STEP 4: Feststellungen -->
+        <section class="step" data-step="4">
+          <h2>4️⃣ Was ist dir aufgefallen?</h2>
+          <p class="step-hint">Für jede Auffälligkeit eine eigene Karte anlegen. Muss nichts gemeldet werden, einfach weiter zum letzten Schritt.</p>
+          <div id="feststellungenList" class="feststellungen-list"></div>
+          <button id="addRowBtn" class="btn btn-secondary btn-block btn-big">➕ Neue Feststellung hinzufügen</button>
+        </section>
+
+        <!-- STEP 5: Fertig -->
+        <section class="step" data-step="5">
+          <h2>5️⃣ Fertig! 🎉</h2>
+          <p class="step-hint">Alles ist automatisch gespeichert. Jetzt kannst du das fertige Protokoll herunterladen.</p>
+          <div class="card center-content">
+            <button id="exportPdfBtn" class="btn btn-primary btn-big btn-huge">📄 PDF erstellen &amp; herunterladen</button>
+            <button id="exportHtmlBtn" class="btn btn-secondary btn-big">🌐 Als Webseite (HTML) herunterladen</button>
           </div>
         </section>
+
+        <div class="step-nav">
+          <button id="prevStepBtn" class="btn btn-secondary btn-big">⬅️ Zurück</button>
+          <button id="nextStepBtn" class="btn btn-primary btn-big">Weiter ➡️</button>
+        </div>
       </div>
     </main>
   </div>
 
   <div id="newSheetModal" class="modal hidden">
     <div class="modal-content">
-      <h3>Neuen Tag anlegen</h3>
+      <h3>👋 Neuen Tag starten</h3>
+      <p class="hint">Wähle Wochentag und Datum – der Rest lässt sich gleich danach ausfüllen.</p>
       <label>Wochentag
-        <select id="new_weekday">
+        <select id="new_weekday" class="big-input">
           <option value="Mo">Montag</option>
           <option value="Di">Dienstag</option>
           <option value="Mi">Mittwoch</option>
@@ -123,20 +127,28 @@
         </select>
       </label>
       <label>Datum
-        <input type="date" id="new_date">
-      </label>
-      <label>Projekt / Objekt
-        <input type="text" id="new_projekt">
-      </label>
-      <label>Referent / CM
-        <input type="text" id="new_referent">
+        <input type="date" id="new_date" class="big-input">
       </label>
       <div class="modal-actions">
-        <button id="cancelNewSheet" class="btn btn-secondary">Abbrechen</button>
-        <button id="confirmNewSheet" class="btn btn-primary">Anlegen</button>
+        <button id="cancelNewSheet" class="btn btn-secondary btn-big">Abbrechen</button>
+        <button id="confirmNewSheet" class="btn btn-primary btn-big">Los geht's! ✅</button>
       </div>
     </div>
   </div>
+
+  <div id="photoPickerModal" class="modal hidden">
+    <div class="modal-content modal-wide">
+      <h3>📷 Foto auswählen</h3>
+      <p class="hint">Tippe auf ein Foto, um es dieser Feststellung zuzuordnen.</p>
+      <div id="photoPickerGrid" class="photo-picker-grid"></div>
+      <div class="modal-actions">
+        <button id="photoPickerNone" class="btn btn-text">Kein Foto</button>
+        <button id="photoPickerClose" class="btn btn-secondary btn-big">Schließen</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
 
   <script src="app.js"></script>
 </body>

@@ -1,9 +1,19 @@
 const state = {
   sheets: [],
-  current: null, // full sheet object being edited
+  current: null,
+  step: 1,
+  activePhotoRowIndex: null,
 };
 
 const el = (id) => document.getElementById(id);
+
+const STEPS = [
+  { n: 1, label: '1. Wer & Wo' },
+  { n: 2, label: '2. Rundgang' },
+  { n: 3, label: '3. Fotos' },
+  { n: 4, label: '4. Auffälligkeiten' },
+  { n: 5, label: '5. Fertig' },
+];
 
 const KLASSIFIZIERUNGEN = [
   '',
@@ -20,9 +30,18 @@ const KLASSIFIZIERUNGEN = [
   '🚨 SIF / Fatality',
 ];
 
-const AMPEL = ['', 'Grün', 'Gelb', 'Rot'];
+const AMPEL = [
+  { value: 'Grün', cls: 'status-io' },
+  { value: 'Gelb', cls: 'status-abweichung' },
+  { value: 'Rot', cls: 'status-geprueft' },
+];
+
 const STATUS_OPTIONS = ['', 'Offen', 'In Bearbeitung', 'Erledigt'];
-const BEREICH_STATUS = ['', 'i.O.', 'Abweichung', 'nicht geprüft'];
+const BEREICH_STATUS = [
+  { value: 'i.O.', label: '✅ i.O.', cls: 'status-io' },
+  { value: 'Abweichung', label: '⚠️ Abweichung', cls: 'status-abweichung' },
+  { value: 'nicht geprüft', label: '❔ nicht geprüft', cls: 'status-geprueft' },
+];
 
 async function api(path, options = {}) {
   const res = await fetch(path, {
@@ -34,6 +53,14 @@ async function api(path, options = {}) {
     throw new Error(err.error || 'Fehler');
   }
   return res.status === 204 ? null : res.json();
+}
+
+function showToast(message) {
+  const toast = el('toast');
+  toast.textContent = message;
+  toast.classList.remove('hidden');
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => toast.classList.add('hidden'), 2200);
 }
 
 // --- Sidebar ---
@@ -50,12 +77,14 @@ function renderSheetList() {
   for (const s of sorted) {
     const li = document.createElement('li');
     li.className = state.current && state.current.id === s.id ? 'active' : '';
-    li.innerHTML = `<div>${weekdayLabel(s.weekday)}, ${formatDate(s.date)}</div>
-                    <div class="sheet-meta">${escapeHtml(s.projekt || '')}</div>`;
+    li.innerHTML = `<div>${weekdayIcon(s.weekday)} ${weekdayLabel(s.weekday)}, ${formatDate(s.date)}</div>
+                    <div class="sheet-meta">${escapeHtml(s.projekt || 'Kein Projekt angegeben')}</div>`;
     li.addEventListener('click', () => selectSheet(s.id));
     list.appendChild(li);
   }
 }
+
+function weekdayIcon() { return '📅'; }
 
 function weekdayLabel(code) {
   return { Mo: 'Montag', Di: 'Dienstag', Mi: 'Mittwoch', Do: 'Donnerstag', Fr: 'Freitag' }[code] || code;
@@ -73,13 +102,15 @@ function escapeHtml(str) {
   return div.innerHTML;
 }
 
+function truncate(str, n) {
+  return str.length > n ? str.slice(0, n - 1) + '…' : str;
+}
+
 // --- New sheet modal ---
 
 el('newSheetBtn').addEventListener('click', () => {
   el('new_weekday').value = 'Mo';
   el('new_date').value = new Date().toISOString().slice(0, 10);
-  el('new_projekt').value = '';
-  el('new_referent').value = '';
   el('newSheetModal').classList.remove('hidden');
 });
 
@@ -91,11 +122,9 @@ el('confirmNewSheet').addEventListener('click', async () => {
   const payload = {
     weekday: el('new_weekday').value,
     date: el('new_date').value,
-    projekt: el('new_projekt').value,
-    referent: el('new_referent').value,
   };
   if (!payload.date) {
-    alert('Bitte ein Datum wählen.');
+    showToast('Bitte ein Datum wählen.');
     return;
   }
   const sheet = await api('/api/sheets', { method: 'POST', body: JSON.stringify(payload) });
@@ -108,6 +137,7 @@ el('confirmNewSheet').addEventListener('click', async () => {
 
 async function selectSheet(id) {
   state.current = await api(`/api/sheets/${id}`);
+  state.step = 1;
   renderSheetList();
   renderEditor();
 }
@@ -121,41 +151,100 @@ function renderEditor() {
   }
   el('emptyState').classList.add('hidden');
   el('editor').classList.remove('hidden');
-  el('editorTitle').textContent = `${weekdayLabel(s.weekday)}, ${formatDate(s.date)}`;
 
   el('f_weekday').value = s.weekday;
   el('f_date').value = s.date;
   el('f_projekt').value = s.projekt || '';
   el('f_referent').value = s.referent || '';
-  el('f_rundgang').value = s.rundgangDurchgefuehrt || '';
   el('f_teilnehmer').value = s.weitereTeilnehmer || '';
+  setToggleValue('rundgang_toggle', s.rundgangDurchgefuehrt);
 
   renderBereiche(s.bereiche);
   renderPhotoGallery(s.photos);
   renderFeststellungen(s.feststellungen, s.photos);
-  el('saveStatus').textContent = `Zuletzt gespeichert: ${new Date(s.updatedAt).toLocaleString('de-DE')}`;
+  renderStepper();
+  showStep(state.step);
+  setAutosaveStatus('saved');
 }
 
-function renderBereiche(bereiche) {
-  const grid = el('bereicheGrid');
-  grid.innerHTML = '';
-  bereiche.forEach((b, i) => {
-    const name = document.createElement('div');
-    name.className = 'area-name';
-    name.textContent = b.name;
-    const select = document.createElement('select');
-    select.dataset.index = i;
-    BEREICH_STATUS.forEach((opt) => {
-      const o = document.createElement('option');
-      o.value = opt;
-      o.textContent = opt || '—';
-      if (opt === b.status) o.selected = true;
-      select.appendChild(o);
-    });
-    grid.appendChild(name);
-    grid.appendChild(select);
+function setToggleValue(groupId, value) {
+  const group = el(groupId);
+  group.querySelectorAll('.toggle-btn').forEach((btn) => {
+    btn.classList.remove('selected-ja', 'selected-nein');
+    if (btn.dataset.value === value) {
+      btn.classList.add(value === 'Ja' ? 'selected-ja' : 'selected-nein');
+    }
   });
 }
+
+el('rundgang_toggle').addEventListener('click', (e) => {
+  const btn = e.target.closest('.toggle-btn');
+  if (!btn) return;
+  const current = btn.classList.contains('selected-ja') || btn.classList.contains('selected-nein');
+  setToggleValue('rundgang_toggle', current ? '' : btn.dataset.value);
+  scheduleAutosave();
+});
+
+// --- Stepper ---
+
+function renderStepper() {
+  const stepper = el('stepper');
+  stepper.innerHTML = '';
+  STEPS.forEach((st) => {
+    const div = document.createElement('div');
+    div.className = 'step-dot' + (st.n === state.step ? ' active' : st.n < state.step ? ' done' : '');
+    div.textContent = st.label;
+    div.addEventListener('click', () => showStep(st.n));
+    stepper.appendChild(div);
+  });
+}
+
+function showStep(n) {
+  state.step = n;
+  document.querySelectorAll('.step').forEach((sec) => {
+    sec.classList.toggle('active', Number(sec.dataset.step) === n);
+  });
+  renderStepper();
+  el('prevStepBtn').style.visibility = n === 1 ? 'hidden' : 'visible';
+  el('nextStepBtn').textContent = n === STEPS.length ? 'Fertig ✅' : 'Weiter ➡️';
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+el('prevStepBtn').addEventListener('click', () => showStep(Math.max(1, state.step - 1)));
+el('nextStepBtn').addEventListener('click', () => {
+  if (state.step < STEPS.length) showStep(state.step + 1);
+});
+
+// --- Bereiche (Step 2) ---
+
+function renderBereiche(bereiche) {
+  const list = el('bereicheList');
+  list.innerHTML = '';
+  bereiche.forEach((b, i) => {
+    const card = document.createElement('div');
+    card.className = 'bereich-card';
+    card.innerHTML = `
+      <div class="bereich-name">${escapeHtml(b.name)}</div>
+      <div class="status-group" data-index="${i}">
+        ${BEREICH_STATUS.map((opt) => `
+          <button type="button" class="status-btn ${opt.cls} ${b.status === opt.value ? 'selected' : ''}" data-value="${opt.value}">${opt.label}</button>
+        `).join('')}
+      </div>
+    `;
+    card.querySelector('.status-group').addEventListener('click', (e) => {
+      const btn = e.target.closest('.status-btn');
+      if (!btn) return;
+      const idx = i;
+      const isSelected = btn.classList.contains('selected');
+      state.current.bereiche[idx].status = isSelected ? '' : btn.dataset.value;
+      renderBereiche(state.current.bereiche);
+      scheduleAutosave();
+    });
+    list.appendChild(card);
+  });
+}
+
+// --- Photos (Step 3) ---
 
 function renderPhotoGallery(photos) {
   const gallery = el('photoGallery');
@@ -169,8 +258,8 @@ function renderPhotoGallery(photos) {
     div.className = 'photo-thumb';
     div.innerHTML = `
       <img src="/api/sheets/${state.current.id}/photos/${p.filename}" alt="${escapeHtml(p.originalName)}">
-      <div title="${escapeHtml(p.originalName)}">${escapeHtml(truncate(p.originalName, 14))}</div>
-      <button data-photo-id="${p.id}">entfernen</button>
+      <div title="${escapeHtml(p.originalName)}">${escapeHtml(truncate(p.originalName, 16))}</div>
+      <button data-photo-id="${p.id}">🗑️ entfernen</button>
     `;
     div.querySelector('button').addEventListener('click', async () => {
       await api(`/api/sheets/${state.current.id}/photos/${p.id}`, { method: 'DELETE' });
@@ -182,78 +271,138 @@ function renderPhotoGallery(photos) {
   });
 }
 
-function truncate(str, n) {
-  return str.length > n ? str.slice(0, n - 1) + '…' : str;
-}
+el('choosePhotosBtn').addEventListener('click', () => el('photoFolderInput').click());
+
+el('photoFolderInput').addEventListener('change', async (e) => {
+  const files = Array.from(e.target.files).filter((f) => /^image\//.test(f.type));
+  if (!files.length) {
+    showToast('Keine Bilddateien im gewählten Ordner gefunden.');
+    return;
+  }
+  const formData = new FormData();
+  files.forEach((f) => formData.append('photos', f, f.name));
+
+  const btn = el('choosePhotosBtn');
+  const originalLabel = btn.textContent;
+  btn.textContent = `⏳ Lade ${files.length} Bild(er) hoch...`;
+  btn.disabled = true;
+  try {
+    await api(`/api/sheets/${state.current.id}/photos`, { method: 'POST', body: formData });
+    state.current = await api(`/api/sheets/${state.current.id}`);
+    renderPhotoGallery(state.current.photos);
+    renderFeststellungen(state.current.feststellungen, state.current.photos);
+    showToast(`${files.length} Foto(s) hinzugefügt ✓`);
+  } catch (err) {
+    showToast('Fehler beim Hochladen: ' + err.message);
+  } finally {
+    btn.textContent = originalLabel;
+    btn.disabled = false;
+    e.target.value = '';
+  }
+});
+
+// --- Feststellungen (Step 4) ---
 
 function renderFeststellungen(rows, photos) {
-  const body = el('feststellungenBody');
-  body.innerHTML = '';
+  const list = el('feststellungenList');
+  list.innerHTML = '';
+  if (!rows.length) {
+    list.innerHTML = '<p class="hint">Noch keine Feststellungen erfasst. Falls alles in Ordnung war, kannst du direkt weiter zu Schritt 5.</p>';
+    return;
+  }
   rows.forEach((row, i) => {
-    body.appendChild(buildFeststellungRow(row, i, photos));
+    list.appendChild(buildFeststellungCard(row, i, photos));
   });
 }
 
-function buildFeststellungRow(row, index, photos) {
-  const tr = document.createElement('tr');
-  tr.dataset.index = index;
+function buildFeststellungCard(row, index, photos) {
+  const card = document.createElement('div');
+  card.className = 'feststellung-card';
+  card.dataset.index = index;
 
-  const photoOptions = (photos || [])
-    .map((p) => `<option value="${p.id}" ${row.photoId === p.id ? 'selected' : ''}>${escapeHtml(truncate(p.originalName, 20))}</option>`)
-    .join('');
+  const photo = (photos || []).find((p) => p.id === row.photoId);
+  const photoHtml = photo
+    ? `<img src="/api/sheets/${state.current.id}/photos/${photo.filename}" alt="Beweisfoto">`
+    : `<div class="photo-placeholder">📷</div>`;
 
-  tr.innerHTML = `
-    <td class="pos-cell">${index + 1}</td>
-    <td><input type="text" data-field="feststellung" value="${escapeHtml(row.feststellung || '')}"></td>
-    <td><input type="text" data-field="bereich" value="${escapeHtml(row.bereich || '')}"></td>
-    <td>
-      <select data-field="klassifizierung">
-        ${KLASSIFIZIERUNGEN.map((k) => `<option value="${escapeHtml(k)}" ${row.klassifizierung === k ? 'selected' : ''}>${escapeHtml(k) || '—'}</option>`).join('')}
-      </select>
-    </td>
-    <td>
-      <select data-field="ampel">
-        ${AMPEL.map((a) => `<option value="${a}" ${row.ampel === a ? 'selected' : ''}>${a || '—'}</option>`).join('')}
-      </select>
-    </td>
-    <td><input type="text" data-field="massnahme" value="${escapeHtml(row.massnahme || '')}"></td>
-    <td><input type="text" data-field="verantwortlich" value="${escapeHtml(row.verantwortlich || '')}"></td>
-    <td><input type="date" data-field="termin" value="${row.termin || ''}"></td>
-    <td>
-      <select data-field="status">
-        ${STATUS_OPTIONS.map((s) => `<option value="${s}" ${row.status === s ? 'selected' : ''}>${s || '—'}</option>`).join('')}
-      </select>
-    </td>
-    <td><input type="date" data-field="erledigtAm" value="${row.erledigtAm || ''}"></td>
-    <td>
-      <select data-field="enablon">
-        <option value="" ${!row.enablon ? 'selected' : ''}>—</option>
-        <option value="Ja" ${row.enablon === 'Ja' ? 'selected' : ''}>Ja</option>
-        <option value="Nein" ${row.enablon === 'Nein' ? 'selected' : ''}>Nein</option>
-      </select>
-    </td>
-    <td>
-      <div class="photo-select-wrap">
-        <select data-field="photoId">
-          <option value="">— kein Foto —</option>
-          ${photoOptions}
+  card.innerHTML = `
+    <div class="feststellung-card-header">
+      <span class="badge">${index + 1}</span>
+      <button class="btn btn-text btn-danger remove-row">🗑️ entfernen</button>
+    </div>
+    <div class="feststellung-fields">
+      <label class="span-2">Was ist aufgefallen?
+        <input type="text" data-field="feststellung" class="big-input yellow" value="${escapeHtml(row.feststellung || '')}" placeholder="z.B. Kabel lag offen auf dem Boden">
+      </label>
+      <label>Bereich
+        <input type="text" data-field="bereich" class="big-input yellow" value="${escapeHtml(row.bereich || '')}" placeholder="z.B. Elektrosicherheit">
+      </label>
+      <label>Kategorie
+        <select data-field="klassifizierung" class="big-input yellow">
+          ${KLASSIFIZIERUNGEN.map((k) => `<option value="${escapeHtml(k)}" ${row.klassifizierung === k ? 'selected' : ''}>${escapeHtml(k) || 'Bitte wählen'}</option>`).join('')}
         </select>
-      </div>
-    </td>
-    <td><button class="remove-row" title="Zeile entfernen">✕</button></td>
+      </label>
+      <label class="span-2">Ampel
+        <div class="toggle-group ampel-toggle">
+          ${AMPEL.map((a) => `<button type="button" class="status-btn ${a.cls} ${row.ampel === a.value ? 'selected' : ''}" data-value="${a.value}">${a.value}</button>`).join('')}
+        </div>
+      </label>
+      <label class="span-2">Massnahme
+        <input type="text" data-field="massnahme" class="big-input yellow" value="${escapeHtml(row.massnahme || '')}" placeholder="Was wurde unternommen?">
+      </label>
+      <label>Verantwortlich
+        <input type="text" data-field="verantwortlich" class="big-input yellow" value="${escapeHtml(row.verantwortlich || '')}">
+      </label>
+      <label>Termin
+        <input type="date" data-field="termin" class="big-input yellow" value="${row.termin || ''}">
+      </label>
+      <label>Status
+        <select data-field="status" class="big-input yellow">
+          ${STATUS_OPTIONS.map((s) => `<option value="${s}" ${row.status === s ? 'selected' : ''}>${s || 'Bitte wählen'}</option>`).join('')}
+        </select>
+      </label>
+      <label>Erledigt am
+        <input type="date" data-field="erledigtAm" class="big-input yellow" value="${row.erledigtAm || ''}">
+      </label>
+    </div>
+    <div class="feststellung-photo-area">
+      ${photoHtml}
+      <button class="btn btn-secondary choose-photo-btn">📷 Foto zuordnen</button>
+    </div>
   `;
 
-  tr.querySelector('.remove-row').addEventListener('click', () => {
-    state.current.feststellungen.splice(index, 1);
-    renderFeststellungen(state.current.feststellungen, state.current.photos);
+  card.querySelectorAll('[data-field]').forEach((input) => {
+    input.addEventListener('change', () => {
+      state.current.feststellungen[index][input.dataset.field] = input.value || null;
+      scheduleAutosave();
+    });
   });
 
-  return tr;
+  card.querySelector('.ampel-toggle').addEventListener('click', (e) => {
+    const btn = e.target.closest('.status-btn');
+    if (!btn) return;
+    const isSelected = btn.classList.contains('selected');
+    state.current.feststellungen[index].ampel = isSelected ? '' : btn.dataset.value;
+    renderFeststellungen(state.current.feststellungen, state.current.photos);
+    scheduleAutosave();
+  });
+
+  card.querySelector('.remove-row').addEventListener('click', () => {
+    state.current.feststellungen.splice(index, 1);
+    renderFeststellungen(state.current.feststellungen, state.current.photos);
+    scheduleAutosave();
+  });
+
+  card.querySelector('.choose-photo-btn').addEventListener('click', () => {
+    openPhotoPicker(index);
+  });
+
+  return card;
 }
 
 el('addRowBtn').addEventListener('click', () => {
   if (state.current.feststellungen.length >= 20) {
-    alert('Maximal 20 Feststellungen pro Tag.');
+    showToast('Maximal 20 Feststellungen pro Tag.');
     return;
   }
   state.current.feststellungen.push({
@@ -262,91 +411,117 @@ el('addRowBtn').addEventListener('click', () => {
     enablon: '', photoId: null,
   });
   renderFeststellungen(state.current.feststellungen, state.current.photos);
+  scheduleAutosave();
 });
 
-function collectFormIntoState() {
+// --- Photo picker modal ---
+
+function openPhotoPicker(rowIndex) {
+  state.activePhotoRowIndex = rowIndex;
+  const grid = el('photoPickerGrid');
+  const photos = state.current.photos || [];
+  if (!photos.length) {
+    grid.innerHTML = '<p class="hint">Noch keine Fotos hochgeladen. Geh zu Schritt 3, um Fotos hinzuzufügen.</p>';
+  } else {
+    const currentPhotoId = state.current.feststellungen[rowIndex].photoId;
+    grid.innerHTML = photos
+      .map((p) => `<img src="/api/sheets/${state.current.id}/photos/${p.filename}" data-photo-id="${p.id}" class="${p.id === currentPhotoId ? 'selected' : ''}" alt="${escapeHtml(p.originalName)}">`)
+      .join('');
+    grid.querySelectorAll('img').forEach((img) => {
+      img.addEventListener('click', () => {
+        assignPhotoToRow(rowIndex, img.dataset.photoId);
+        el('photoPickerModal').classList.add('hidden');
+      });
+    });
+  }
+  el('photoPickerModal').classList.remove('hidden');
+}
+
+function assignPhotoToRow(rowIndex, photoId) {
+  const row = state.current.feststellungen[rowIndex];
+  row.photoId = photoId || null;
+  const photo = (state.current.photos || []).find((p) => p.id === photoId);
+  row.photoFilename = photo ? photo.filename : null;
+  renderFeststellungen(state.current.feststellungen, state.current.photos);
+  scheduleAutosave();
+}
+
+el('photoPickerNone').addEventListener('click', () => {
+  assignPhotoToRow(state.activePhotoRowIndex, null);
+  el('photoPickerModal').classList.add('hidden');
+});
+
+el('photoPickerClose').addEventListener('click', () => {
+  el('photoPickerModal').classList.add('hidden');
+});
+
+// --- Autosave ---
+
+let autosaveTimer = null;
+
+function setAutosaveStatus(status) {
+  const elStatus = el('autosaveStatus');
+  if (status === 'saving') {
+    elStatus.textContent = '⏳ Speichert...';
+    elStatus.classList.add('saving');
+  } else if (status === 'saved') {
+    elStatus.textContent = '✓ Gespeichert';
+    elStatus.classList.remove('saving');
+  } else if (status === 'error') {
+    elStatus.textContent = '⚠️ Speichern fehlgeschlagen';
+    elStatus.classList.remove('saving');
+  }
+}
+
+function scheduleAutosave() {
+  setAutosaveStatus('saving');
+  clearTimeout(autosaveTimer);
+  autosaveTimer = setTimeout(saveSheet, 700);
+}
+
+['f_weekday', 'f_date', 'f_projekt', 'f_referent', 'f_teilnehmer'].forEach((id) => {
+  el(id).addEventListener('input', scheduleAutosave);
+  el(id).addEventListener('change', scheduleAutosave);
+});
+
+async function saveSheet() {
   const s = state.current;
+  if (!s) return;
   s.weekday = el('f_weekday').value;
   s.date = el('f_date').value;
   s.projekt = el('f_projekt').value;
   s.referent = el('f_referent').value;
-  s.rundgangDurchgefuehrt = el('f_rundgang').value;
   s.weitereTeilnehmer = el('f_teilnehmer').value;
+  s.rundgangDurchgefuehrt = document.querySelector('#rundgang_toggle .selected-ja, #rundgang_toggle .selected-nein')?.dataset.value || '';
 
-  document.querySelectorAll('#bereicheGrid select').forEach((sel) => {
-    s.bereiche[Number(sel.dataset.index)].status = sel.value;
-  });
-
-  document.querySelectorAll('#feststellungenBody tr').forEach((tr, i) => {
-    const row = s.feststellungen[i];
-    tr.querySelectorAll('[data-field]').forEach((input) => {
-      row[input.dataset.field] = input.value || null;
+  try {
+    const updated = await api(`/api/sheets/${s.id}`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        weekday: s.weekday,
+        date: s.date,
+        projekt: s.projekt,
+        referent: s.referent,
+        rundgangDurchgefuehrt: s.rundgangDurchgefuehrt,
+        weitereTeilnehmer: s.weitereTeilnehmer,
+        bereiche: s.bereiche,
+        feststellungen: s.feststellungen,
+      }),
     });
-    // resolve photoId -> filename for export convenience
-    const photo = s.photos.find((p) => p.id === row.photoId);
-    row.photoFilename = photo ? photo.filename : null;
-  });
-}
-
-el('saveBtn').addEventListener('click', saveSheet);
-
-async function saveSheet() {
-  collectFormIntoState();
-  const s = state.current;
-  const updated = await api(`/api/sheets/${s.id}`, {
-    method: 'PUT',
-    body: JSON.stringify({
-      weekday: s.weekday,
-      date: s.date,
-      projekt: s.projekt,
-      referent: s.referent,
-      rundgangDurchgefuehrt: s.rundgangDurchgefuehrt,
-      weitereTeilnehmer: s.weitereTeilnehmer,
-      bereiche: s.bereiche,
-      feststellungen: s.feststellungen,
-    }),
-  });
-  state.current = { ...updated, photos: s.photos };
-  el('saveStatus').textContent = `Gespeichert: ${new Date(updated.updatedAt).toLocaleString('de-DE')}`;
-  await loadSheetList();
-  renderSheetList();
+    state.current = { ...updated, photos: s.photos };
+    setAutosaveStatus('saved');
+    await loadSheetList();
+  } catch (err) {
+    setAutosaveStatus('error');
+  }
 }
 
 el('deleteSheetBtn').addEventListener('click', async () => {
-  if (!confirm('Diesen Tag wirklich löschen? Alle Bilder gehen verloren.')) return;
+  if (!confirm('Diesen Tag wirklich löschen? Alle Angaben und Fotos gehen dabei verloren.')) return;
   await api(`/api/sheets/${state.current.id}`, { method: 'DELETE' });
   state.current = null;
   await loadSheetList();
   renderEditor();
-});
-
-// --- Photo upload ---
-
-el('choosePhotosBtn').addEventListener('click', () => el('photoFolderInput').click());
-
-el('photoFolderInput').addEventListener('change', async (e) => {
-  const files = Array.from(e.target.files).filter((f) => /^image\//.test(f.type));
-  if (!files.length) {
-    alert('Keine Bilddateien im gewählten Ordner gefunden.');
-    return;
-  }
-  const formData = new FormData();
-  files.forEach((f) => formData.append('photos', f, f.name));
-
-  el('choosePhotosBtn').textContent = `Lade ${files.length} Bild(er) hoch...`;
-  el('choosePhotosBtn').disabled = true;
-  try {
-    await api(`/api/sheets/${state.current.id}/photos`, { method: 'POST', body: formData });
-    state.current = await api(`/api/sheets/${state.current.id}`);
-    renderPhotoGallery(state.current.photos);
-    renderFeststellungen(state.current.feststellungen, state.current.photos);
-  } catch (err) {
-    alert('Fehler beim Hochladen: ' + err.message);
-  } finally {
-    el('choosePhotosBtn').textContent = '📁 Bilder-Ordner wählen';
-    el('choosePhotosBtn').disabled = false;
-    e.target.value = '';
-  }
 });
 
 // --- Export ---
@@ -354,18 +529,22 @@ el('photoFolderInput').addEventListener('change', async (e) => {
 el('exportHtmlBtn').addEventListener('click', async () => {
   await saveSheet();
   window.location.href = `/api/sheets/${state.current.id}/export.html`;
+  showToast('Download gestartet ✓');
 });
 
 el('exportPdfBtn').addEventListener('click', async () => {
   await saveSheet();
-  el('exportPdfBtn').textContent = 'Generiere PDF...';
-  el('exportPdfBtn').disabled = true;
+  const btn = el('exportPdfBtn');
+  const original = btn.textContent;
+  btn.textContent = '⏳ PDF wird erstellt...';
+  btn.disabled = true;
   try {
     window.location.href = `/api/sheets/${state.current.id}/export.pdf`;
+    showToast('PDF wird heruntergeladen ✓');
   } finally {
     setTimeout(() => {
-      el('exportPdfBtn').textContent = 'PDF generieren';
-      el('exportPdfBtn').disabled = false;
+      btn.textContent = original;
+      btn.disabled = false;
     }, 1500);
   }
 });
