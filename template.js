@@ -1,6 +1,11 @@
 const fs = require('fs');
 const path = require('path');
 
+const LOGO_PATH = path.join(__dirname, 'public', 'novartis-logo.webp');
+const LOGO_DATA_URI = fs.existsSync(LOGO_PATH)
+  ? `data:image/webp;base64,${fs.readFileSync(LOGO_PATH).toString('base64')}`
+  : null;
+
 function esc(str) {
   return String(str ?? '')
     .replace(/&/g, '&amp;')
@@ -79,7 +84,17 @@ function renderSheetHtml(sheet, photosDir) {
     color: #1a1a1a;
   }
   h1 { font-size: 16pt; margin: 0 0 4px; }
-  .subtitle { font-size: 10pt; color: #634329; margin-bottom: 16px; }
+  .subtitle { font-size: 10pt; color: #634329; }
+  .doc-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 24px;
+    border-bottom: 3px solid #634329;
+    padding-bottom: 14px;
+    margin-bottom: 20px;
+  }
+  .doc-logo { height: 38px; width: auto; flex-shrink: 0; margin-top: 2px; }
   table { border-collapse: collapse; width: 100%; max-width: 1400px; background: #fff; margin-bottom: 20px; }
   td, th { border: 1px solid #d9d0c3; padding: 5px 7px; font-size: 9pt; vertical-align: top; }
   .section-header { background: #634329; color: #fff; font-weight: bold; font-size: 10.5pt; padding: 6px 8px; }
@@ -96,8 +111,13 @@ function renderSheetHtml(sheet, photosDir) {
 </style>
 </head>
 <body>
-  <h1>Toolbox-Rundgang · Tagesprotokoll — ${esc(sheet.weekday)}, ${esc(sheet.date)}</h1>
-  <div class="subtitle">${esc(sheet.projekt)}</div>
+  <div class="doc-header">
+    <div>
+      <h1>Toolbox-Rundgang · Tagesprotokoll — ${esc(sheet.weekday)}, ${esc(sheet.date)}</h1>
+      <div class="subtitle">${esc(sheet.projekt)}</div>
+    </div>
+    ${LOGO_DATA_URI ? `<img src="${LOGO_DATA_URI}" alt="Novartis" class="doc-logo">` : ''}
+  </div>
 
   <table class="kopfdaten">
     <tr><td class="label">Projekt / Objekt</td><td class="value" colspan="3">${esc(sheet.projekt)}</td></tr>
