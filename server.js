@@ -6,6 +6,7 @@ const { v4: uuidv4 } = require('uuid');
 
 const db = require('./db');
 const { renderSheetHtml, renderFolderHtml } = require('./template');
+const photos = require('./photos');
 
 const app = express();
 app.use(express.json({ limit: '10mb' }));
@@ -96,24 +97,31 @@ const upload = multer({
   },
 });
 
-app.post('/api/sheets/:id/photos', upload.array('photos', 100), (req, res) => {
+app.post('/api/sheets/:id/photos', upload.array('photos', 100), async (req, res) => {
   const sheet = db.getSheet(req.params.id);
   if (!sheet) return res.status(404).json({ error: 'Sheet nicht gefunden' });
 
-  const saved = (req.files || []).map((file) => {
+  const saved = [];
+  for (const file of req.files || []) {
     const photo = {
       id: uuidv4(),
       filename: file.filename,
       originalName: file.originalname,
     };
     db.addPhoto(req.params.id, photo);
-    return photo;
-  });
+    await photos.ensureThumbnail(db.PHOTOS_DIR, req.params.id, file.filename);
+    saved.push(photo);
+  }
 
   res.status(201).json(saved);
 });
 
 app.get('/api/sheets/:id/photos/:filename', (req, res) => {
+  // ?thumb=1 liefert die verkleinerte Fassung; fehlt sie, das Original.
+  if (req.query.thumb) {
+    const thumb = photos.findThumbnail(db.PHOTOS_DIR, req.params.id, req.params.filename);
+    if (thumb) return res.sendFile(thumb);
+  }
   const filePath = path.join(db.PHOTOS_DIR, req.params.id, req.params.filename);
   if (!fs.existsSync(filePath)) return res.status(404).end();
   res.sendFile(filePath);
@@ -122,6 +130,7 @@ app.get('/api/sheets/:id/photos/:filename', (req, res) => {
 app.delete('/api/sheets/:id/photos/:photoId', (req, res) => {
   const photo = db.deletePhoto(req.params.id, req.params.photoId);
   if (!photo) return res.status(404).json({ error: 'Foto nicht gefunden' });
+  photos.deleteThumbnail(db.PHOTOS_DIR, req.params.id, photo.filename);
   res.json({ ok: true });
 });
 
@@ -155,7 +164,9 @@ async function sendPdf(res, html, filename) {
     browser = await puppeteer.launch({
       executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || undefined,
       headless: 'new',
-      args: ['--no-sandbox', '--disable-setuid-sandbox'],
+      // /dev/shm ist in Docker nur 64MB gross - ohne das Flag stirbt Chromium
+      // bei bildreichen Berichten mit "Target closed".
+      args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
     });
     const page = await browser.newPage();
     await page.setContent(html, { waitUntil: 'networkidle0' });
@@ -225,4 +236,8 @@ app.get('/api/folders/:id/export.pdf', async (req, res) => {
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
   console.log(`Wochenbericht-Tool läuft auf Port ${PORT}`);
+  // Bestandsfotos nachtraeglich verkleinern, ohne den Start zu blockieren.
+  photos
+    .backfillThumbnails(db.PHOTOS_DIR, db.listSheets().map((s) => db.getSheet(s.id)))
+    .catch((err) => console.error('Backfill der Foto-Verkleinerungen fehlgeschlagen:', err.message));
 });

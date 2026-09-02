@@ -506,7 +506,7 @@ function renderPhotoGallery(photos) {
     const div = document.createElement('div');
     div.className = 'photo-thumb';
     div.innerHTML = `
-      <img src="/api/sheets/${state.current.id}/photos/${p.filename}" alt="${escapeHtml(p.originalName)}">
+      <img src="/api/sheets/${state.current.id}/photos/${p.filename}?thumb=1" alt="${escapeHtml(p.originalName)}">
       <div title="${escapeHtml(p.originalName)}">${escapeHtml(truncate(p.originalName, 16))}</div>
       <button data-photo-id="${p.id}">🗑️ entfernen</button>
     `;
@@ -571,7 +571,7 @@ function buildFeststellungCard(row, index, photos) {
 
   const photo = (photos || []).find((p) => p.id === row.photoId);
   const photoHtml = photo
-    ? `<img src="/api/sheets/${state.current.id}/photos/${photo.filename}" alt="Beweisfoto">`
+    ? `<img src="/api/sheets/${state.current.id}/photos/${photo.filename}?thumb=1" alt="Beweisfoto">`
     : `<div class="photo-placeholder">📷</div>`;
 
   card.innerHTML = `
@@ -674,7 +674,7 @@ function openPhotoPicker(rowIndex) {
   } else {
     const currentPhotoId = state.current.feststellungen[rowIndex].photoId;
     grid.innerHTML = photos
-      .map((p) => `<img src="/api/sheets/${state.current.id}/photos/${p.filename}" data-photo-id="${p.id}" class="${p.id === currentPhotoId ? 'selected' : ''}" alt="${escapeHtml(p.originalName)}">`)
+      .map((p) => `<img src="/api/sheets/${state.current.id}/photos/${p.filename}?thumb=1" data-photo-id="${p.id}" class="${p.id === currentPhotoId ? 'selected' : ''}" alt="${escapeHtml(p.originalName)}">`)
       .join('');
     grid.querySelectorAll('img').forEach((img) => {
       img.addEventListener('click', () => {

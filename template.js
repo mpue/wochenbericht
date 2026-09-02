@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const { findThumbnail } = require('./photos');
 
 const LOGO_PATH = path.join(__dirname, 'public', 'novartis-logo.webp');
 const LOGO_DATA_URI = fs.existsSync(LOGO_PATH)
@@ -48,11 +49,14 @@ function sheetSubtitle(sheet) {
   return parts.join(' · ');
 }
 
+// Bevorzugt die verkleinerte Fassung. Das Original einzubetten laesst den
+// Export auf hunderte MB anwachsen (siehe photos.js).
 function photoDataUri(sheetId, filename, photosDir) {
   if (!filename) return null;
-  const filePath = path.join(photosDir, sheetId, filename);
+  const thumb = findThumbnail(photosDir, sheetId, filename);
+  const filePath = thumb || path.join(photosDir, sheetId, filename);
   if (!fs.existsSync(filePath)) return null;
-  const ext = path.extname(filename).slice(1).toLowerCase();
+  const ext = path.extname(filePath).slice(1).toLowerCase();
   const mime = ext === 'png' ? 'image/png' : 'image/jpeg';
   const b64 = fs.readFileSync(filePath).toString('base64');
   return `data:${mime};base64,${b64}`;
