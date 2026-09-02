@@ -5,7 +5,7 @@ const fs = require('fs');
 const { v4: uuidv4 } = require('uuid');
 
 const db = require('./db');
-const { renderSheetHtml } = require('./template');
+const { renderSheetHtml, renderFolderHtml } = require('./template');
 
 const app = express();
 app.use(express.json({ limit: '10mb' }));
@@ -127,20 +127,28 @@ app.delete('/api/sheets/:id/photos/:photoId', (req, res) => {
 
 // --- Export ---
 
-app.get('/api/sheets/:id/export.html', (req, res) => {
-  const sheet = db.getSheet(req.params.id);
-  if (!sheet) return res.status(404).json({ error: 'Sheet nicht gefunden' });
-  const html = renderSheetHtml(sheet, db.PHOTOS_DIR);
-  res.setHeader('Content-Disposition', `attachment; filename="Rundgang_${sheet.weekday}_${sheet.date}.html"`);
+const UMLAUTE = { 'ä': 'ae', 'ö': 'oe', 'ü': 'ue', 'Ä': 'Ae', 'Ö': 'Oe', 'Ü': 'Ue', 'ß': 'ss' };
+
+// Dateinamen auf ASCII reduzieren - Titel und Ordnernamen sind freier Text,
+// und Content-Disposition vertraegt keine Umlaute ohne Sonderkodierung.
+function safeFilename(str, fallback) {
+  const cleaned = String(str || '')
+    .replace(/[äöüÄÖÜß]/g, (c) => UMLAUTE[c])
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^A-Za-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 80);
+  return cleaned || fallback;
+}
+
+function sendHtml(res, html, filename) {
+  res.setHeader('Content-Disposition', `attachment; filename="${filename}.html"`);
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.send(html);
-});
+}
 
-app.get('/api/sheets/:id/export.pdf', async (req, res) => {
-  const sheet = db.getSheet(req.params.id);
-  if (!sheet) return res.status(404).json({ error: 'Sheet nicht gefunden' });
-  const html = renderSheetHtml(sheet, db.PHOTOS_DIR);
-
+async function sendPdf(res, html, filename) {
   let browser;
   try {
     const puppeteer = require('puppeteer-core');
@@ -158,7 +166,7 @@ app.get('/api/sheets/:id/export.pdf', async (req, res) => {
       margin: { top: '10mm', bottom: '10mm', left: '8mm', right: '8mm' },
     });
     const pdfBuffer = Buffer.from(pdfData);
-    res.setHeader('Content-Disposition', `attachment; filename="Rundgang_${sheet.weekday}_${sheet.date}.pdf"`);
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}.pdf"`);
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Length', pdfBuffer.length);
     res.end(pdfBuffer);
@@ -168,6 +176,50 @@ app.get('/api/sheets/:id/export.pdf', async (req, res) => {
   } finally {
     if (browser) await browser.close();
   }
+}
+
+function sheetFilename(sheet) {
+  return safeFilename(sheet.titel, `Rundgang_${sheet.weekday}_${sheet.date}`);
+}
+
+app.get('/api/sheets/:id/export.html', (req, res) => {
+  const sheet = db.getSheet(req.params.id);
+  if (!sheet) return res.status(404).json({ error: 'Sheet nicht gefunden' });
+  sendHtml(res, renderSheetHtml(sheet, db.PHOTOS_DIR), sheetFilename(sheet));
+});
+
+app.get('/api/sheets/:id/export.pdf', async (req, res) => {
+  const sheet = db.getSheet(req.params.id);
+  if (!sheet) return res.status(404).json({ error: 'Sheet nicht gefunden' });
+  await sendPdf(res, renderSheetHtml(sheet, db.PHOTOS_DIR), sheetFilename(sheet));
+});
+
+// --- Gesamtbericht: alle Tagesblaetter eines Ordners in einem Dokument ---
+
+function collectFolderExport(folderId) {
+  const folder = db.getFolder(folderId);
+  if (!folder) return null;
+  const sheets = db.getSheetsByFolder(folderId);
+  return {
+    folder,
+    sheets,
+    html: renderFolderHtml(folder.name, sheets, db.PHOTOS_DIR),
+    filename: safeFilename(`Wochenbericht_${folder.name}`, `Wochenbericht_${folderId}`),
+  };
+}
+
+app.get('/api/folders/:id/export.html', (req, res) => {
+  const data = collectFolderExport(req.params.id);
+  if (!data) return res.status(404).json({ error: 'Ordner nicht gefunden' });
+  if (!data.sheets.length) return res.status(400).json({ error: 'Der Ordner enthält keine Tagesblätter' });
+  sendHtml(res, data.html, data.filename);
+});
+
+app.get('/api/folders/:id/export.pdf', async (req, res) => {
+  const data = collectFolderExport(req.params.id);
+  if (!data) return res.status(404).json({ error: 'Ordner nicht gefunden' });
+  if (!data.sheets.length) return res.status(400).json({ error: 'Der Ordner enthält keine Tagesblätter' });
+  await sendPdf(res, data.html, data.filename);
 });
 
 const PORT = process.env.PORT || 3000;

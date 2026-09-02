@@ -374,6 +374,23 @@ body {
 
 #newFolderBtn { margin-top: 8px; }
 
+.card-title {
+  margin: 0 0 4px;
+  font-size: 18px;
+  color: var(--brown);
+}
+
+.field-hint {
+  display: block;
+  font-size: 13px;
+  color: #777;
+  font-weight: normal;
+  margin-top: 4px;
+}
+
+.folder-action:disabled { opacity: 0.25; cursor: not-allowed; }
+.folder-action:disabled:hover { background: none; }
+
 .btn:disabled { opacity: 0.4; cursor: not-allowed; }
 
 /* --- Bereiche (Step 2) --- */

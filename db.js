@@ -44,6 +44,7 @@ function listSheets() {
     id: s.id,
     weekday: s.weekday,
     date: s.date,
+    titel: s.titel || '',
     projekt: s.projekt,
     referent: s.referent,
     folderId: s.folderId || null,
@@ -55,7 +56,7 @@ function getSheet(id) {
   return read().sheets.find((s) => s.id === id) || null;
 }
 
-function createSheet({ weekday, date, projekt, referent, folderId }) {
+function createSheet({ weekday, date, titel, projekt, referent, folderId }) {
   const data = read();
   const id = require('uuid').v4();
   const now = new Date().toISOString();
@@ -63,6 +64,7 @@ function createSheet({ weekday, date, projekt, referent, folderId }) {
     id,
     weekday,
     date,
+    titel: titel || '',
     projekt: projekt || '',
     referent: referent || '',
     folderId: folderId || null,
@@ -87,6 +89,7 @@ function updateSheet(id, patch) {
   const allowed = [
     'weekday',
     'date',
+    'titel',
     'projekt',
     'referent',
     'rundgangDurchgefuehrt',
@@ -112,6 +115,17 @@ function deleteSheet(id) {
   const dir = path.join(PHOTOS_DIR, id);
   if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true });
   return sheet;
+}
+
+// Volle Sheets eines Ordners, nach Datum sortiert (fuer den Gesamtbericht).
+function getSheetsByFolder(folderId) {
+  return read()
+    .sheets.filter((s) => (s.folderId || null) === (folderId || null))
+    .sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+}
+
+function getFolder(id) {
+  return read().folders.find((f) => f.id === id) || null;
 }
 
 // --- Ordner ---
@@ -209,6 +223,8 @@ module.exports = {
   listSheets,
   getSheet,
   listFolders,
+  getFolder,
+  getSheetsByFolder,
   createFolder,
   renameFolder,
   deleteFolder,

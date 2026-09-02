@@ -115,6 +115,8 @@ function renderSheetList() {
   if (!state.sheets.length && !state.folders.length) {
     tree.innerHTML = '<p class="hint">Noch keine Rundgänge angelegt.</p>';
   }
+
+  renderFolderExportCard();
 }
 
 function buildFolderGroup(folder, sheets) {
@@ -123,7 +125,7 @@ function buildFolderGroup(folder, sheets) {
 
   const group = document.createElement('div');
   group.className = 'folder-group' + (collapsed ? ' collapsed' : '');
-  group.dataset.folderId = folderId || '';
+  if (folderId) group.dataset.folderId = folderId;
 
   const header = document.createElement('div');
   header.className = 'folder-header';
@@ -133,6 +135,7 @@ function buildFolderGroup(folder, sheets) {
     <span class="folder-count">${sheets.length}</span>
     ${folder ? `
       <span class="folder-actions">
+        <button class="folder-action export-folder" title="Gesamt-Wochenbericht als PDF"${sheets.length ? '' : ' disabled'}>📄</button>
         <button class="folder-action rename-folder" title="Ordner umbenennen">✏️</button>
         <button class="folder-action delete-folder" title="Ordner löschen">🗑️</button>
       </span>` : ''}
@@ -142,6 +145,9 @@ function buildFolderGroup(folder, sheets) {
     toggleFolder(folderId);
   });
   if (folder) {
+    header.querySelector('.export-folder').addEventListener('click', (e) => {
+      exportFolder(folder.id, 'pdf', e.currentTarget);
+    });
     header.querySelector('.rename-folder').addEventListener('click', () => openFolderModal(folder));
     header.querySelector('.delete-folder').addEventListener('click', () => deleteFolder(folder));
   }
@@ -183,7 +189,7 @@ function buildSheetItem(s) {
     <div class="sheet-item-row">
       <div class="sheet-item-text">
         <div>${weekdayIcon(s.weekday)} ${weekdayLabel(s.weekday)}, ${formatDate(s.date)}</div>
-        <div class="sheet-meta">${escapeHtml(s.projekt || 'Kein Projekt angegeben')}</div>
+        <div class="sheet-meta">${escapeHtml(s.titel || s.projekt || 'Kein Projekt angegeben')}</div>
       </div>
       <button class="sheet-move-btn" title="In Ordner verschieben">📂</button>
     </div>
@@ -395,6 +401,7 @@ function renderEditor() {
 
   el('f_weekday').value = s.weekday;
   el('f_date').value = s.date;
+  el('f_titel').value = s.titel || '';
   el('f_projekt').value = s.projekt || '';
   el('f_referent').value = s.referent || '';
   el('f_teilnehmer').value = s.weitereTeilnehmer || '';
@@ -403,6 +410,7 @@ function renderEditor() {
   renderBereiche(s.bereiche);
   renderPhotoGallery(s.photos);
   renderFeststellungen(s.feststellungen, s.photos);
+  renderFolderExportCard();
   renderStepper();
   showStep(state.step);
   setAutosaveStatus('saved');
@@ -720,7 +728,7 @@ function scheduleAutosave() {
   autosaveTimer = setTimeout(saveSheet, 700);
 }
 
-['f_weekday', 'f_date', 'f_projekt', 'f_referent', 'f_teilnehmer'].forEach((id) => {
+['f_weekday', 'f_date', 'f_titel', 'f_projekt', 'f_referent', 'f_teilnehmer'].forEach((id) => {
   el(id).addEventListener('input', scheduleAutosave);
   el(id).addEventListener('change', scheduleAutosave);
 });
@@ -730,6 +738,7 @@ async function saveSheet() {
   if (!s) return;
   s.weekday = el('f_weekday').value;
   s.date = el('f_date').value;
+  s.titel = el('f_titel').value;
   s.projekt = el('f_projekt').value;
   s.referent = el('f_referent').value;
   s.weitereTeilnehmer = el('f_teilnehmer').value;
@@ -741,6 +750,7 @@ async function saveSheet() {
       body: JSON.stringify({
         weekday: s.weekday,
         date: s.date,
+        titel: s.titel,
         projekt: s.projekt,
         referent: s.referent,
         rundgangDurchgefuehrt: s.rundgangDurchgefuehrt,
@@ -766,6 +776,69 @@ el('deleteSheetBtn').addEventListener('click', async () => {
 });
 
 // --- Export ---
+
+// Zeigt in Schritt 5 den Gesamtbericht an, sofern der Tag in einem Ordner liegt.
+function renderFolderExportCard() {
+  const card = el('folderExportCard');
+  const folderId = state.current && state.current.folderId;
+  const folder = folderId ? state.folders.find((f) => f.id === folderId) : null;
+  if (!folder) {
+    card.classList.add('hidden');
+    return;
+  }
+  const count = state.sheets.filter((s) => s.folderId === folder.id).length;
+  el('folderExportHint').textContent =
+    `Fasst alle ${count} ${count === 1 ? 'Tag' : 'Tage'} aus dem Ordner „${folder.name}“ ` +
+    'zu einem Dokument zusammen: Deckblatt mit Übersicht, danach jedes Tagesblatt auf eigener Seite.';
+  card.classList.remove('hidden');
+  card.dataset.folderId = folder.id;
+}
+
+// Download anstossen und den Button kurz als "arbeitet" markieren.
+function startDownload(url, btn, busyLabel) {
+  if (!btn) {
+    window.location.href = url;
+    return;
+  }
+  const original = btn.textContent;
+  btn.textContent = busyLabel;
+  btn.disabled = true;
+  window.location.href = url;
+  setTimeout(() => {
+    btn.textContent = original;
+    btn.disabled = false;
+  }, 2500);
+}
+
+async function exportFolder(folderId, format, btn) {
+  const folder = state.folders.find((f) => f.id === folderId);
+  if (!folder) return;
+  const count = state.sheets.filter((s) => s.folderId === folderId).length;
+  if (!count) {
+    showToast('Dieser Ordner enthält noch keine Tage.');
+    return;
+  }
+  // Offene Eingaben des gerade geoeffneten Tages zuerst sichern.
+  if (state.current) await saveSheet();
+  startDownload(
+    `/api/folders/${folderId}/export.${format}`,
+    btn,
+    format === 'pdf' ? '⏳ PDF...' : '⏳ HTML...',
+  );
+  showToast(
+    format === 'pdf'
+      ? `Gesamtbericht „${folder.name}“ (${count} Tage) wird erstellt...`
+      : `Gesamtbericht „${folder.name}“ wird heruntergeladen ✓`,
+  );
+}
+
+el('exportFolderPdfBtn').addEventListener('click', (e) => {
+  exportFolder(el('folderExportCard').dataset.folderId, 'pdf', e.currentTarget);
+});
+
+el('exportFolderHtmlBtn').addEventListener('click', (e) => {
+  exportFolder(el('folderExportCard').dataset.folderId, 'html', e.currentTarget);
+});
 
 el('exportHtmlBtn').addEventListener('click', async () => {
   await saveSheet();
