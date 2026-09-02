@@ -1,9 +1,33 @@
 const state = {
   sheets: [],
+  folders: [],
   current: null,
   step: 1,
   activePhotoRowIndex: null,
+  draggingSheetId: null,
+  moveSheetId: null,
+  editFolderId: null,
 };
+
+const COLLAPSED_KEY = 'wb.collapsedFolders';
+
+function loadCollapsed() {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(COLLAPSED_KEY) || '[]'));
+  } catch {
+    return new Set();
+  }
+}
+
+function saveCollapsed(set) {
+  try {
+    localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...set]));
+  } catch {
+    /* localStorage nicht verfügbar – Zustand gilt dann nur für diese Sitzung */
+  }
+}
+
+let collapsedFolders = loadCollapsed();
 
 const el = (id) => document.getElementById(id);
 
@@ -66,21 +90,232 @@ function showToast(message) {
 // --- Sidebar ---
 
 async function loadSheetList() {
-  state.sheets = await api('/api/sheets');
+  const [sheets, folders] = await Promise.all([api('/api/sheets'), api('/api/folders')]);
+  state.sheets = sheets;
+  state.folders = folders;
   renderSheetList();
 }
 
 function renderSheetList() {
-  const list = el('sheetList');
-  list.innerHTML = '';
-  const sorted = [...state.sheets].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-  for (const s of sorted) {
+  const tree = el('sheetTree');
+  tree.innerHTML = '';
+
+  const byFolder = (folderId) =>
+    state.sheets
+      .filter((s) => (s.folderId || null) === folderId)
+      .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+
+  state.folders.forEach((f) => tree.appendChild(buildFolderGroup(f, byFolder(f.id))));
+
+  const loose = byFolder(null);
+  if (loose.length || state.folders.length) {
+    tree.appendChild(buildFolderGroup(null, loose));
+  }
+
+  if (!state.sheets.length && !state.folders.length) {
+    tree.innerHTML = '<p class="hint">Noch keine Rundgänge angelegt.</p>';
+  }
+}
+
+function buildFolderGroup(folder, sheets) {
+  const folderId = folder ? folder.id : null;
+  const collapsed = collapsedFolders.has(folderId || '__root__');
+
+  const group = document.createElement('div');
+  group.className = 'folder-group' + (collapsed ? ' collapsed' : '');
+  group.dataset.folderId = folderId || '';
+
+  const header = document.createElement('div');
+  header.className = 'folder-header';
+  header.innerHTML = `
+    <span class="folder-caret">${collapsed ? '▸' : '▾'}</span>
+    <span class="folder-name">${folder ? '📁 ' + escapeHtml(folder.name) : '📄 Ohne Ordner'}</span>
+    <span class="folder-count">${sheets.length}</span>
+    ${folder ? `
+      <span class="folder-actions">
+        <button class="folder-action rename-folder" title="Ordner umbenennen">✏️</button>
+        <button class="folder-action delete-folder" title="Ordner löschen">🗑️</button>
+      </span>` : ''}
+  `;
+  header.addEventListener('click', (e) => {
+    if (e.target.closest('.folder-action')) return;
+    toggleFolder(folderId);
+  });
+  if (folder) {
+    header.querySelector('.rename-folder').addEventListener('click', () => openFolderModal(folder));
+    header.querySelector('.delete-folder').addEventListener('click', () => deleteFolder(folder));
+  }
+  group.appendChild(header);
+
+  const list = document.createElement('ul');
+  list.className = 'sheet-list';
+  if (!sheets.length) {
     const li = document.createElement('li');
-    li.className = state.current && state.current.id === s.id ? 'active' : '';
-    li.innerHTML = `<div>${weekdayIcon(s.weekday)} ${weekdayLabel(s.weekday)}, ${formatDate(s.date)}</div>
-                    <div class="sheet-meta">${escapeHtml(s.projekt || 'Kein Projekt angegeben')}</div>`;
-    li.addEventListener('click', () => selectSheet(s.id));
+    li.className = 'folder-empty';
+    li.textContent = folder ? 'Leer – Tag hierher ziehen' : 'Alle Tage sind einsortiert';
     list.appendChild(li);
+  }
+  sheets.forEach((s) => list.appendChild(buildSheetItem(s)));
+  group.appendChild(list);
+
+  // Ordner als Ablageziel für Drag & Drop
+  group.addEventListener('dragover', (e) => {
+    if (!state.draggingSheetId) return;
+    e.preventDefault();
+    group.classList.add('drop-target');
+  });
+  group.addEventListener('dragleave', () => group.classList.remove('drop-target'));
+  group.addEventListener('drop', (e) => {
+    e.preventDefault();
+    group.classList.remove('drop-target');
+    if (state.draggingSheetId) moveSheetToFolder(state.draggingSheetId, folderId);
+  });
+
+  return group;
+}
+
+function buildSheetItem(s) {
+  const li = document.createElement('li');
+  li.className = state.current && state.current.id === s.id ? 'active' : '';
+  li.draggable = true;
+  li.dataset.sheetId = s.id;
+  li.innerHTML = `
+    <div class="sheet-item-row">
+      <div class="sheet-item-text">
+        <div>${weekdayIcon(s.weekday)} ${weekdayLabel(s.weekday)}, ${formatDate(s.date)}</div>
+        <div class="sheet-meta">${escapeHtml(s.projekt || 'Kein Projekt angegeben')}</div>
+      </div>
+      <button class="sheet-move-btn" title="In Ordner verschieben">📂</button>
+    </div>
+  `;
+  li.querySelector('.sheet-move-btn').addEventListener('click', (e) => {
+    e.stopPropagation();
+    openMoveModal(s.id);
+  });
+  li.addEventListener('click', () => selectSheet(s.id));
+  li.addEventListener('dragstart', () => {
+    state.draggingSheetId = s.id;
+    li.classList.add('dragging');
+  });
+  li.addEventListener('dragend', () => {
+    state.draggingSheetId = null;
+    li.classList.remove('dragging');
+    document.querySelectorAll('.drop-target').forEach((n) => n.classList.remove('drop-target'));
+  });
+  return li;
+}
+
+function toggleFolder(folderId) {
+  const key = folderId || '__root__';
+  if (collapsedFolders.has(key)) collapsedFolders.delete(key);
+  else collapsedFolders.add(key);
+  saveCollapsed(collapsedFolders);
+  renderSheetList();
+}
+
+// --- Ordner verwalten ---
+
+function openFolderModal(folder) {
+  state.editFolderId = folder ? folder.id : null;
+  el('folderModalTitle').textContent = folder ? '✏️ Ordner umbenennen' : '📁 Neuen Ordner anlegen';
+  el('folderNameInput').value = folder ? folder.name : '';
+  el('folderModal').classList.remove('hidden');
+  el('folderNameInput').focus();
+}
+
+el('newFolderBtn').addEventListener('click', () => openFolderModal(null));
+el('cancelFolder').addEventListener('click', () => el('folderModal').classList.add('hidden'));
+el('folderNameInput').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') el('confirmFolder').click();
+});
+
+el('confirmFolder').addEventListener('click', async () => {
+  const name = el('folderNameInput').value.trim();
+  if (!name) {
+    showToast('Bitte einen Namen eingeben.');
+    return;
+  }
+  try {
+    if (state.editFolderId) {
+      await api(`/api/folders/${state.editFolderId}`, { method: 'PUT', body: JSON.stringify({ name }) });
+      showToast('Ordner umbenannt ✓');
+    } else {
+      await api('/api/folders', { method: 'POST', body: JSON.stringify({ name }) });
+      showToast('Ordner angelegt ✓');
+    }
+    el('folderModal').classList.add('hidden');
+    await loadSheetList();
+  } catch (err) {
+    showToast('Fehler: ' + err.message);
+  }
+});
+
+async function deleteFolder(folder) {
+  const count = state.sheets.filter((s) => s.folderId === folder.id).length;
+  let msg = `Ordner „${folder.name}“ löschen?`;
+  if (count === 1) {
+    msg += ' Der enthaltene Tag bleibt erhalten und landet unter „Ohne Ordner“.';
+  } else if (count > 1) {
+    msg += ` Die ${count} enthaltenen Tage bleiben erhalten und landen unter „Ohne Ordner“.`;
+  }
+  if (!confirm(msg)) return;
+  try {
+    await api(`/api/folders/${folder.id}`, { method: 'DELETE' });
+    await loadSheetList();
+    showToast('Ordner gelöscht ✓');
+  } catch (err) {
+    showToast('Fehler: ' + err.message);
+  }
+}
+
+// --- Bericht verschieben ---
+
+function openMoveModal(sheetId) {
+  state.moveSheetId = sheetId;
+  const sheet = state.sheets.find((s) => s.id === sheetId);
+  const currentFolderId = sheet ? sheet.folderId || null : null;
+  const targets = [{ id: null, name: '📄 Ohne Ordner' }, ...state.folders.map((f) => ({ id: f.id, name: '📁 ' + f.name }))];
+
+  const list = el('moveFolderList');
+  list.innerHTML = '';
+  targets.forEach((t) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'move-folder-btn' + (t.id === currentFolderId ? ' selected' : '');
+    btn.textContent = t.name + (t.id === currentFolderId ? '  ✓' : '');
+    btn.addEventListener('click', async () => {
+      el('moveModal').classList.add('hidden');
+      await moveSheetToFolder(sheetId, t.id);
+    });
+    list.appendChild(btn);
+  });
+
+  if (!state.folders.length) {
+    const hint = document.createElement('p');
+    hint.className = 'hint';
+    hint.textContent = 'Noch keine Ordner vorhanden – lege links zuerst einen Ordner an.';
+    list.appendChild(hint);
+  }
+
+  el('moveModal').classList.remove('hidden');
+}
+
+el('cancelMove').addEventListener('click', () => el('moveModal').classList.add('hidden'));
+
+async function moveSheetToFolder(sheetId, folderId) {
+  const sheet = state.sheets.find((s) => s.id === sheetId);
+  if (sheet && (sheet.folderId || null) === (folderId || null)) return;
+  try {
+    await api(`/api/sheets/${sheetId}/folder`, {
+      method: 'PUT',
+      body: JSON.stringify({ folderId: folderId || null }),
+    });
+    if (state.current && state.current.id === sheetId) state.current.folderId = folderId || null;
+    await loadSheetList();
+    const target = folderId ? state.folders.find((f) => f.id === folderId) : null;
+    showToast(target ? `Verschoben nach „${target.name}“ ✓` : 'Aus dem Ordner entfernt ✓');
+  } catch (err) {
+    showToast('Verschieben fehlgeschlagen: ' + err.message);
   }
 }
 
@@ -111,6 +346,11 @@ function truncate(str, n) {
 el('newSheetBtn').addEventListener('click', () => {
   el('new_weekday').value = 'Mo';
   el('new_date').value = new Date().toISOString().slice(0, 10);
+  const select = el('new_folder');
+  select.innerHTML =
+    '<option value="">📄 Ohne Ordner</option>' +
+    state.folders.map((f) => `<option value="${f.id}">📁 ${escapeHtml(f.name)}</option>`).join('');
+  select.value = (state.current && state.current.folderId) || '';
   el('newSheetModal').classList.remove('hidden');
 });
 
@@ -122,6 +362,7 @@ el('confirmNewSheet').addEventListener('click', async () => {
   const payload = {
     weekday: el('new_weekday').value,
     date: el('new_date').value,
+    folderId: el('new_folder').value || null,
   };
   if (!payload.date) {
     showToast('Bitte ein Datum wählen.');

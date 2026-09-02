@@ -11,6 +11,30 @@ const app = express();
 app.use(express.json({ limit: '10mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
+// --- Ordner ---
+
+app.get('/api/folders', (req, res) => {
+  res.json(db.listFolders());
+});
+
+app.post('/api/folders', (req, res) => {
+  const name = (req.body.name || '').trim();
+  if (!name) return res.status(400).json({ error: 'Name ist erforderlich' });
+  res.status(201).json(db.createFolder({ name }));
+});
+
+app.put('/api/folders/:id', (req, res) => {
+  const folder = db.renameFolder(req.params.id, req.body.name);
+  if (!folder) return res.status(404).json({ error: 'Ordner nicht gefunden' });
+  res.json(folder);
+});
+
+app.delete('/api/folders/:id', (req, res) => {
+  const folder = db.deleteFolder(req.params.id);
+  if (!folder) return res.status(404).json({ error: 'Ordner nicht gefunden' });
+  res.json({ ok: true });
+});
+
 // --- Sheets ---
 
 app.get('/api/sheets', (req, res) => {
@@ -24,12 +48,18 @@ app.get('/api/sheets/:id', (req, res) => {
 });
 
 app.post('/api/sheets', (req, res) => {
-  const { weekday, date, projekt, referent } = req.body;
+  const { weekday, date, projekt, referent, folderId } = req.body;
   if (!weekday || !date) {
     return res.status(400).json({ error: 'weekday und date sind erforderlich' });
   }
-  const sheet = db.createSheet({ weekday, date, projekt, referent });
+  const sheet = db.createSheet({ weekday, date, projekt, referent, folderId });
   res.status(201).json(sheet);
+});
+
+app.put('/api/sheets/:id/folder', (req, res) => {
+  const sheet = db.moveSheet(req.params.id, req.body.folderId || null);
+  if (!sheet) return res.status(404).json({ error: 'Sheet oder Ordner nicht gefunden' });
+  res.json(sheet);
 });
 
 app.put('/api/sheets/:id', (req, res) => {

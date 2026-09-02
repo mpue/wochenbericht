@@ -13,7 +13,8 @@
       <h1>👷 Wochenbericht</h1>
       <p class="sidebar-hint">Wähle einen Tag oder starte einen neuen Rundgang.</p>
       <button id="newSheetBtn" class="btn btn-primary btn-block btn-big">➕ Neuen Tag starten</button>
-      <ul id="sheetList" class="sheet-list"></ul>
+      <button id="newFolderBtn" class="btn btn-secondary btn-block">📁 Neuen Ordner anlegen</button>
+      <div id="sheetTree" class="sheet-tree"></div>
     </aside>
 
     <main class="main">
@@ -130,9 +131,37 @@
       <label>Datum
         <input type="date" id="new_date" class="big-input">
       </label>
+      <label>Ordner
+        <select id="new_folder" class="big-input"></select>
+      </label>
       <div class="modal-actions">
         <button id="cancelNewSheet" class="btn btn-secondary btn-big">Abbrechen</button>
         <button id="confirmNewSheet" class="btn btn-primary btn-big">Los geht's! ✅</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="folderModal" class="modal hidden">
+    <div class="modal-content">
+      <h3 id="folderModalTitle">📁 Neuen Ordner anlegen</h3>
+      <p class="hint">Zum Beispiel „KW 36“, „Bau Nord“ oder „2026 – Q1“.</p>
+      <label>Ordnername
+        <input type="text" id="folderNameInput" class="big-input yellow" placeholder="z.B. KW 36">
+      </label>
+      <div class="modal-actions">
+        <button id="cancelFolder" class="btn btn-secondary btn-big">Abbrechen</button>
+        <button id="confirmFolder" class="btn btn-primary btn-big">Speichern ✅</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="moveModal" class="modal hidden">
+    <div class="modal-content">
+      <h3>📂 In Ordner verschieben</h3>
+      <p class="hint">Wähle aus, wohin dieser Tag gehört.</p>
+      <div id="moveFolderList" class="move-folder-list"></div>
+      <div class="modal-actions">
+        <button id="cancelMove" class="btn btn-secondary btn-big">Abbrechen</button>
       </div>
     </div>
   </div>

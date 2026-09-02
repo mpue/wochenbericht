@@ -27,7 +27,12 @@ const BEREICHE_TEMPLATE = [
 ];
 
 function read() {
-  return JSON.parse(fs.readFileSync(DB_FILE, 'utf-8'));
+  const data = JSON.parse(fs.readFileSync(DB_FILE, 'utf-8'));
+  if (!Array.isArray(data.folders)) data.folders = [];
+  data.sheets.forEach((s) => {
+    if (s.folderId === undefined) s.folderId = null;
+  });
+  return data;
 }
 
 function write(data) {
@@ -41,6 +46,7 @@ function listSheets() {
     date: s.date,
     projekt: s.projekt,
     referent: s.referent,
+    folderId: s.folderId || null,
     updatedAt: s.updatedAt,
   }));
 }
@@ -49,7 +55,7 @@ function getSheet(id) {
   return read().sheets.find((s) => s.id === id) || null;
 }
 
-function createSheet({ weekday, date, projekt, referent }) {
+function createSheet({ weekday, date, projekt, referent, folderId }) {
   const data = read();
   const id = require('uuid').v4();
   const now = new Date().toISOString();
@@ -59,6 +65,7 @@ function createSheet({ weekday, date, projekt, referent }) {
     date,
     projekt: projekt || '',
     referent: referent || '',
+    folderId: folderId || null,
     rundgangDurchgefuehrt: '',
     weitereTeilnehmer: '',
     bereiche: BEREICHE_TEMPLATE.map((name) => ({ name, status: '' })),
@@ -86,6 +93,7 @@ function updateSheet(id, patch) {
     'weitereTeilnehmer',
     'bereiche',
     'feststellungen',
+    'folderId',
   ];
   for (const key of allowed) {
     if (patch[key] !== undefined) sheet[key] = patch[key];
@@ -103,6 +111,67 @@ function deleteSheet(id) {
   write(data);
   const dir = path.join(PHOTOS_DIR, id);
   if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true });
+  return sheet;
+}
+
+// --- Ordner ---
+
+function listFolders() {
+  return read()
+    .folders.slice()
+    .sort((a, b) => a.name.localeCompare(b.name, 'de'));
+}
+
+const MAX_FOLDER_NAME = 80;
+
+function normalizeFolderName(name) {
+  return (name || '').trim().slice(0, MAX_FOLDER_NAME);
+}
+
+function createFolder({ name }) {
+  const data = read();
+  const folder = {
+    id: require('uuid').v4(),
+    name: normalizeFolderName(name) || 'Neuer Ordner',
+    createdAt: new Date().toISOString(),
+  };
+  data.folders.push(folder);
+  write(data);
+  return folder;
+}
+
+function renameFolder(id, name) {
+  const data = read();
+  const folder = data.folders.find((f) => f.id === id);
+  if (!folder) return null;
+  const trimmed = normalizeFolderName(name);
+  if (!trimmed) return null;
+  folder.name = trimmed;
+  write(data);
+  return folder;
+}
+
+// Ordner löschen: enthaltene Berichte bleiben erhalten und landen wieder in "Ohne Ordner".
+function deleteFolder(id) {
+  const data = read();
+  const folder = data.folders.find((f) => f.id === id);
+  if (!folder) return null;
+  data.folders = data.folders.filter((f) => f.id !== id);
+  data.sheets.forEach((s) => {
+    if (s.folderId === id) s.folderId = null;
+  });
+  write(data);
+  return folder;
+}
+
+function moveSheet(sheetId, folderId) {
+  const data = read();
+  const sheet = data.sheets.find((s) => s.id === sheetId);
+  if (!sheet) return null;
+  if (folderId && !data.folders.some((f) => f.id === folderId)) return null;
+  sheet.folderId = folderId || null;
+  sheet.updatedAt = new Date().toISOString();
+  write(data);
   return sheet;
 }
 
@@ -139,6 +208,11 @@ module.exports = {
   BEREICHE_TEMPLATE,
   listSheets,
   getSheet,
+  listFolders,
+  createFolder,
+  renameFolder,
+  deleteFolder,
+  moveSheet,
   createSheet,
   updateSheet,
   deleteSheet,
