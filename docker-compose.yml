@@ -2,6 +2,9 @@ services:
   wochenbericht:
     build: .
     container_name: wochenbericht
+    # tini als PID 1: node raeumt verwaiste Chromium-Kindprozesse nicht ab,
+    # sonst bleiben pro PDF-Export vier Zombie-Prozesse liegen.
+    init: true
     ports:
       - "${HOST_PORT:-3000}:3000"
     volumes:
