@@ -59,9 +59,9 @@ function buildFeststellungenRows(feststellungen, sheetId, photosDir) {
         <td>${esc(f.verantwortlich)}</td>
         <td class="center">${esc(f.termin)}</td>
         <td class="center">${esc(f.status)}</td>
-        <td class="center">${esc(f.erledigtAm)}</td>
-        <td class="center">${esc(f.enablon)}</td>
         <td class="center">${img}</td>
+        <td class="center">${esc(f.enablon)}</td>
+        <td class="center">${esc(f.erledigtAm)}</td>
       </tr>`;
     })
     .join('');
@@ -136,7 +136,7 @@ function renderSheetHtml(sheet, photosDir) {
     <tr><td colspan="13" class="section-header">Feststellungen · Klassifizierung (Novartis) · Massnahmen · Beweisfoto</td></tr>
     <tr>
       <th>Pos.</th><th>Feststellung</th><th>Bereich</th><th>Klassifizierung</th><th>Ampel</th><th>🛑</th>
-      <th>Massnahme</th><th>Verantwortlich</th><th>Termin</th><th>Status</th><th>Erledigt am</th><th>Enablon</th><th>Beweisfoto</th>
+      <th>Massnahme</th><th>Verantwortlich</th><th>Termin</th><th>Status</th><th>Beweisfoto</th><th>Enablon</th><th>Erledigt am</th>
     </tr>
     ${feststellungenRows || '<tr><td colspan="13" class="center">Keine Feststellungen erfasst</td></tr>'}
   </table>
