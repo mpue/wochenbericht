@@ -863,6 +863,31 @@ el('exportPdfBtn').addEventListener('click', async () => {
   }
 });
 
+// --- Datenexport als ZIP (Stammdaten + Originalfotos, importierbar in cflux) ---
+
+async function exportData(query, btn, label) {
+  // Offene Eingaben zuerst sichern, sonst fehlen sie im Archiv.
+  if (state.current) await saveSheet();
+  startDownload(`/api/export.zip${query}`, btn, '⏳ Archiv wird gepackt...');
+  showToast(`${label} wird heruntergeladen ✓`);
+}
+
+el('exportAllBtn').addEventListener('click', (e) => {
+  exportData('', e.currentTarget, 'Datenexport');
+});
+
+el('exportSheetZipBtn').addEventListener('click', (e) => {
+  if (!state.current) return;
+  exportData(`?sheetId=${state.current.id}`, e.currentTarget, 'Datenexport dieses Tages');
+});
+
+el('exportFolderZipBtn').addEventListener('click', (e) => {
+  const folderId = el('folderExportCard').dataset.folderId;
+  if (!folderId) return;
+  const folder = state.folders.find((f) => f.id === folderId);
+  exportData(`?folderId=${folderId}`, e.currentTarget, `Datenexport „${folder ? folder.name : 'Ordner'}“`);
+});
+
 // --- Init ---
 
 loadSheetList().then(() => renderEditor());

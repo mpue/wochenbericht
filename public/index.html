@@ -14,6 +14,7 @@
       <p class="sidebar-hint">Wähle einen Tag oder starte einen neuen Rundgang.</p>
       <button id="newSheetBtn" class="btn btn-primary btn-block btn-big">➕ Neuen Tag starten</button>
       <button id="newFolderBtn" class="btn btn-secondary btn-block">📁 Neuen Ordner anlegen</button>
+      <button id="exportAllBtn" class="btn btn-secondary btn-block" title="Alle Ordner, Tagesblätter und Originalfotos als ZIP – importierbar in cflux">💾 Alle Daten exportieren (ZIP)</button>
       <div id="sheetTree" class="sheet-tree"></div>
     </aside>
 
@@ -109,6 +110,7 @@
             <h3 class="card-title">Dieser Tag</h3>
             <button id="exportPdfBtn" class="btn btn-primary btn-big btn-huge">📄 PDF erstellen &amp; herunterladen</button>
             <button id="exportHtmlBtn" class="btn btn-secondary btn-big">🌐 Als Webseite (HTML) herunterladen</button>
+            <button id="exportSheetZipBtn" class="btn btn-secondary btn-big">💾 Daten + Fotos als ZIP (für cflux)</button>
           </div>
 
           <div id="folderExportCard" class="card center-content hidden">
@@ -116,6 +118,7 @@
             <p class="hint" id="folderExportHint"></p>
             <button id="exportFolderPdfBtn" class="btn btn-primary btn-big btn-huge">📚 Gesamtbericht als PDF</button>
             <button id="exportFolderHtmlBtn" class="btn btn-secondary btn-big">🌐 Gesamtbericht als Webseite (HTML)</button>
+            <button id="exportFolderZipBtn" class="btn btn-secondary btn-big">💾 Ordner-Daten + Fotos als ZIP (für cflux)</button>
           </div>
         </section>
 

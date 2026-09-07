@@ -7,6 +7,7 @@ const { v4: uuidv4 } = require('uuid');
 const db = require('./db');
 const { renderSheetHtml, renderFolderHtml } = require('./template');
 const photos = require('./photos');
+const { buildArchive } = require('./export-archive');
 
 const app = express();
 app.use(express.json({ limit: '10mb' }));
@@ -231,6 +232,36 @@ app.get('/api/folders/:id/export.pdf', async (req, res) => {
   if (!data) return res.status(404).json({ error: 'Ordner nicht gefunden' });
   if (!data.sheets.length) return res.status(400).json({ error: 'Der Ordner enthält keine Tagesblätter' });
   await sendPdf(res, data.html, data.filename);
+});
+
+// --- Datenexport: alles (oder ein Ordner / ein Tag) als ZIP mit Originalfotos ---
+
+app.get('/api/export.zip', (req, res) => {
+  const { folderId, sheetId } = req.query;
+
+  if (folderId && !db.getFolder(folderId)) {
+    return res.status(404).json({ error: 'Ordner nicht gefunden' });
+  }
+  if (sheetId && !db.getSheet(sheetId)) {
+    return res.status(404).json({ error: 'Sheet nicht gefunden' });
+  }
+
+  try {
+    const archive = buildArchive({ folderId: folderId || null, sheetId: sheetId || null });
+    if (!archive) return res.status(400).json({ error: 'Keine Daten zum Exportieren' });
+
+    if (archive.missingPhotos.length) {
+      console.warn(`Export: ${archive.missingPhotos.length} Foto(s) fehlen auf der Platte.`);
+    }
+
+    res.setHeader('Content-Disposition', `attachment; filename="${archive.filename}.zip"`);
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Length', archive.buffer.length);
+    res.end(archive.buffer);
+  } catch (err) {
+    console.error('Datenexport fehlgeschlagen:', err);
+    res.status(500).json({ error: 'Datenexport fehlgeschlagen', details: err.message });
+  }
 });
 
 const PORT = process.env.PORT || 3000;
